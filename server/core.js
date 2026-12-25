@@ -75,6 +75,8 @@ export const danger = v => Math.min(96, 20 + 9 * v.r);
 export function raided(v, more = 0) { const a = danger(v), d = safety(v) + more; v.ra = 0; v.r++; const won = d >= a; let lost = 0; if (won) calm(v, 6); else { lost = Math.ceil(v.s.food / 3); v.s.food -= lost; calm(v, -10); } return { won, lost, a, d }; }
 export const slug = s => s.normalize('NFD').replace(/[^a-z ]/gi, '').toLowerCase().replace(/ /g, '-');
 
+// how far a voice carries, in metres
+export const EARSHOT = 28;
 export class Room {
   // tell(info): lets the map know how many people are here
   // book: where the life of each person is kept, the same for all places. { get(who), put(who, me, name), top() }
@@ -84,7 +86,9 @@ export class Room {
   people() { return [...this.conns()].filter(c => c.st?.id); }
   all(m, not) { const s = JSON.stringify(m); for (const c of this.people()) if (c !== not) try { c.send(s); } catch {} }
   one(c, m) { try { c.send(JSON.stringify(m)); } catch {} }
-  pub(c) { const { id, name, look, sty, x, z, y, a, home, me } = c.st; return { id, name, look, sty, x, z, y, a, home, ...card(me) }; }
+  pub(c) { const { id, name, look, sty, x, z, y, a, home, me, ear } = c.st; return { id, name, look, sty, x, z, y, a, home, ear: ear || 0, ...card(me) }; }
+  // a piece of voice goes to those who stand near and want to hear. Nothing of it is kept. c.vq: how much this person may still send
+  voice(c, b) { const st = c.st, now = this.now(), n = b.byteLength; if (!st?.id || !(n > 8 && n <= 900)) return; const q = Math.min(20, (c.vq ?? 20) + (now - (c.vt ?? now)) * .0125); c.vt = now; if (q < 1) { c.vq = q; return; } c.vq = q - 1; const o = new Uint8Array(n + 1); o[0] = st.id; o.set(new Uint8Array(b.buffer || b, b.byteOffset || 0, n), 1); for (const p of this.people()) { if (p === c || Math.hypot(p.st.x - st.x, p.st.z - st.z) > EARSHOT) continue; if (p.st.ear) try { p.send(o); } catch {} else if (!(now - p.vh < 60000)) { p.vh = now; this.one(p, { t: 'talks', id: st.id }); } } }
   // the roda: seats 1 and 2 play, then a line of people who want in. seat: 1 | 2 | 0, q: when they joined the line, s: when they sat down
   roda() { const P = this.people(), at = n => P.find(c => c.st.seat === n)?.st.id || 0; return { t: 'roda', a: at(1), b: at(2), line: P.filter(c => c.st.q).sort((a, b) => a.st.q - b.st.q).map(c => c.st.id) }; }
   set(c, o) { c.st = { ...c.st, ...o }; }
@@ -119,12 +123,12 @@ export class Room {
     else if (m.t === 'day') { if (v.ra && now >= v.ra) { const at = this.people().filter(p => p.st.z > 14 && p.st.z < 44 && Math.abs(p.st.x) < 16).length; news = { k: 'raid', at, ...raided(v, 12 * at) }; } else if (now - v.at >= DAY) { v.bl = inBloom(this.D, now); news = { k: 'day', ...dawn(v, now) }; } else return; this.count(); }
     await this.store.put('v', v); this.all({ t: 'v', v, news }); }
   async open(c) { this.town = c.town; await this.load(); c.st = { n: 0, at: this.now(), tk: 40 }; }
-  count() { this.tell({ here: this.people().length, crops: this.crops, folk: this.v.n }); }
-  async message(c, text) { await this.load(); const now = this.now(), st = c.st; if (!st) return; // everybody gets 25 messages a second, no more
+  count() { this.said = this.now(); this.tell({ here: this.people().length, crops: this.crops, folk: this.v.n, P: this.people().map(c => [c.st.name, rankOf(c.st.me)]) }); }
+  async message(c, text) { await this.load(); if (typeof text !== 'string') return this.voice(c, text); const now = this.now(), st = c.st; if (!st) return; // everybody gets 25 messages a second, no more
     const gap = now - st.at, tk = Math.min(40, st.tk + gap * .025) - 1; if (tk < -200) { c.close(); return; } st.tk = tk; st.at = now; c.st = st; if (tk < 0) return; if (typeof text !== 'string' || text.length > 400) return; let m; try { m = JSON.parse(text); } catch { return; } if (!m || typeof m !== 'object') return;
     if (m.t === 'hi') { if (st.id) return; const name = cleanName(m.name); if (!name) { this.one(c, { t: 'no', why: 'name' }); return; } if (this.people().length >= MAX) { this.one(c, { t: 'no', why: 'full' }); return; } const key = String(m.key || '').slice(0, 40), used = new Set(this.people().map(p => p.st.id)); if (key.length < 8) return; let id = 1; while (used.has(id)) id++; const who = await fingerprint(key), me = { ...newborn(), ...await this.book.get(who) }; for (const p of this.people()) if (p.st.who === who) { this.leave(p); p.st = null; p.close(); }
-      c.st = { ...st, id, name, who, look: LOOKS.has(m.look) ? m.look : 'kito', sty: /^[0-9a-z]{5}$/.test(m.sty) ? m.sty : '', home: String(m.home || '').slice(0, 40), x: num(m.x, -95, 95), z: num(m.z, -95, 95), y: 0, a: 'idle', seat: 0, q: 0, s: 0, hp: 100, me, sv: now }; this.one(c, { t: 'welcome', id, now, lay: 1, me: this.mine(me), people: this.people().filter(p => p !== c).map(p => this.pub(p)), beds: this.beds.map(b => this.bed(b, who)), roda: this.roda(), crops: this.crops, v: this.wake(c), dec: 1, th: this.D.L.map(q => this.th(q, who)), cots: this.cots(who) }); this.all({ t: 'join', p: this.pub(c) }, c); this.count(); return this.lodge(c); }
-    if (!st.id) return;
+      c.st = { ...st, id, name, who, look: LOOKS.has(m.look) ? m.look : 'kito', sty: /^[0-9a-z]{5}$/.test(m.sty) ? m.sty : '', home: String(m.home || '').slice(0, 40), x: num(m.x, -95, 95), z: num(m.z, -95, 95), y: 0, a: 'idle', seat: 0, q: 0, s: 0, hp: 100, me, sv: now }; this.one(c, { t: 'welcome', id, now, lay: 1, me: this.mine(me), people: this.people().filter(p => p !== c).map(p => this.pub(p)), beds: this.beds.map(b => this.bed(b, who)), roda: this.roda(), crops: this.crops, v: this.wake(c), dec: 1, vo: 1, th: this.D.L.map(q => this.th(q, who)), cots: this.cots(who) }); this.all({ t: 'join', p: this.pub(c) }, c); this.count(); return this.lodge(c); }
+    if (!st.id) return; if (now - (this.said || 0) > 180000) this.count();
     if (gap < 60000) { const old = st.me, me = { ...old, m: old.m + Math.max(0, gap) / 60000 }; if (ageOf(old) !== ageOf(me) || wisdom(old) !== wisdom(me) || !me.ma && me.r >= RANKS[4][1] && ageOf(me) >= MATURE) this.life(c, me); else this.set(c, { me }); if (now - (st.sv || 0) > 180000) await this.keep(c); Object.assign(st, c.st); }
     if (this.street && st.seat && now > st.kn && ['m', 'k'].includes(m.t)) { st.kn = now + 60000 + this.rnd() * 60000; st.kw = now; c.st = st; this.all({ t: 'knife', id: st.id }); }
     if (m.t === 'm') { st.x = num(m.x, -95, 95); st.z = num(m.z, -95, 95); st.y = num(m.y, -7, 7); st.a = ANIMS.has(m.a) ? m.a : 'idle'; c.st = st; this.all({ t: 'm', id: st.id, x: st.x, z: st.z, y: st.y, a: st.a }, c); if (st.seat && Math.hypot(st.x, st.z) > 7) { const o = this.people().find(p => p.st.seat && p !== c); if (this.street && o && st.hp <= 35) return this.ko(c, o); // running away when it is nearly over
@@ -137,6 +141,7 @@ export class Room {
     if (m.t === 'top') { this.one(c, { t: 'top', L: await this.book.top() }); return; }
     if (m.t === 'sty') { if (/^[0-9a-z]{5}$/.test(m.sty)) this.set(c, { sty: m.sty }); return; }
     if (m.t === 'e') { this.all({ t: 'e', id: st.id, i: num(m.i, 0, 7) | 0 }, c); return; }
+    if (m.t === 'ear') { const ear = m.on ? 1 : 0; if (ear !== (st.ear || 0)) { this.set(c, { ear }); this.all({ t: 'ear', id: st.id, on: ear }, c); } return; }
     if (m.t === 'n') { const b = Object.hasOwn(PLAYS, m.b) ? m.b : 'gunga'; if (m.b && rankOf(st.me) < PLAYS[b]) return; this.all({ t: 'n', id: st.id, n: num(m.n, 0, 2) | 0, b }, c); return; }
     if (m.t === 'in') { if (this.street && st.me.h) { this.one(c, { t: 'no', why: 'hurt' }); return; } if (!st.seat && !st.q) { this.set(c, { q: now }); this.settle(1); } else this.settle(0); return; }
     if (m.t === 'out') { this.set(c, { seat: 0, q: 0, s: 0 }); this.settle(1); return; }
@@ -166,6 +171,7 @@ export class Line { constructor(conns, now = Date.now) { Object.assign(this, { c
 }
 async function fingerprint(k) { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('volta ' + k)); return [...new Uint8Array(h).slice(0, 9)].map(b => b.toString(16).padStart(2, '0')).join(''); }
 
+const STALE = 15 * 60000;
 export class Atlas {
   /* the book: everybody's life, and the names people talk about */
   person(who) { return this.store.get('p:' + who); }
@@ -173,11 +179,12 @@ export class Atlas {
   async names() { return this.best ||= await this.store.get('best') || []; }
   async top() { return (await this.names()).map(({ who, ...q }) => q); }
   constructor(store, now = Date.now) { this.store = store; this.now = now; this.here = {}; }
-  async load() { if (this.towns) return; this.towns = await this.store.get('towns') || { 'pedra-alta': { name: 'Pedra Alta', x: .44, y: .46, crops: 0 } }; }
-  // people are only counted while they are connected; a count nobody has renewed for a while is forgotten
-  async list() { await this.load(); const now = this.now(), n = id => this.here[id] && now - this.here[id].at < 36e5 ? this.here[id].n : 0; return [{ id: CITY, name: 'A Cidade', ...PORT, crops: 0, folk: 0, here: n(CITY), street: 1 }, ...Object.entries(this.towns).map(([id, t]) => ({ id, name: t.name, x: t.x, y: t.y, crops: t.crops || 0, folk: t.folk || 8, here: n(id) }))]; }
+  async load() { if (this.towns) return; this.towns = await this.store.get('towns') || { 'pedra-alta': { name: 'Pedra Alta', x: .44, y: .46, crops: 0 } }; this.here = await this.store.get('here') || {}; }
+  // people are only counted while they are connected. A place with people in it tells it again every three minutes; a count nobody has renewed for a while is forgotten.
+  // It is written down, because the map falls asleep between two questions
+  async list() { await this.load(); const now = this.now(), n = id => this.here[id] && now - this.here[id].at < STALE ? this.here[id].n : 0, P = id => n(id) && this.here[id].P || []; return [{ id: CITY, name: 'A Cidade', ...PORT, crops: 0, folk: 0, here: n(CITY), P: P(CITY), street: 1 }, ...Object.entries(this.towns).map(([id, t]) => ({ id, name: t.name, x: t.x, y: t.y, crops: t.crops || 0, folk: t.folk || 8, here: n(id), P: P(id) }))]; }
   async has(id) { await this.load(); return id === CITY || Object.hasOwn(this.towns, id); }
-  async report(id, { here, crops, folk = 8 }) { await this.load(); this.here[id] = { n: here, at: this.now() }; const t = this.towns[id]; if (t && (t.crops !== crops || t.folk !== folk)) { t.crops = crops; t.folk = folk; await this.store.put('towns', this.towns); } }
+  async report(id, { here, crops, folk = 8, P = [] }) { await this.load(); const now = this.now(); if (here) this.here[id] = { n: here, at: now, P }; else delete this.here[id]; for (const k in this.here) if (now - this.here[k].at > STALE) delete this.here[k]; await this.store.put('here', this.here); const t = this.towns[id]; if (t && (t.crops !== crops || t.folk !== folk)) { t.crops = crops; t.folk = folk; await this.store.put('towns', this.towns); } }
   // one quilombo per person. The place on the map is as far from the others as possible
   async found(key, a, b) { await this.load(); const name = `${FIRST[a | 0]} ${SECOND[b | 0]}`, id = slug(name); if (!FIRST[a | 0] || !SECOND[b | 0] || String(key || '').length < 8) return { why: 'bad' }; if (Object.hasOwn(this.towns, id)) return { why: 'taken' }; const who = await fingerprint(String(key).slice(0, 40)), T = [...Object.values(this.towns)]; if (T.some(t => t.who === who)) return { why: 'one' }; if (T.length >= TOWNS) return { why: 'many' };
     let best = null, far = -1; for (let i = 0; i < 60; i++) { const x = .08 + Math.random() * .66, y = .1 + Math.random() * .74; if (!inland(x, y)) continue; const d = Math.min(...[...T, PORT].map(t => Math.hypot(t.x - x, t.y - y))); if (d > far) { far = d; best = { x, y }; } } this.towns[id] = { name, x: +best.x.toFixed(3), y: +best.y.toFixed(3), crops: 0, who }; await this.store.put('towns', this.towns); return { id }; }
