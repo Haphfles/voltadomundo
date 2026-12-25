@@ -1,0 +1,16 @@
+# Settings for Cloudflare. See "Playing online" in the README.
+name = "volta-do-mundo"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+[[durable_objects.bindings]]
+name = "QUILOMBO"
+class_name = "Quilombo"
+
+[[durable_objects.bindings]]
+name = "MAPA"
+class_name = "Mapa"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Quilombo", "Mapa"]
