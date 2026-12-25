@@ -29,7 +29,7 @@ export async function perform({ segs, bow = 'gunga', adv = false, onSeg } = {}) 
 /* which of the three, and how much help */
 export async function pickBow() { const L = G.life, k = Object.keys(BOWS), i = await choose('Which berimbau?', 'Three make the bateria. Each one has its own part.', k.map(q => ({ label: BOWS[q].name, sub: BOWS[q].sub }))); L.bow = k[i]; await level(); equip(L.bow); G.keep?.(); return L.bow; }
 export async function level() { const L = G.life, i = await choose('How do you want to play?', '', [{ label: 'Beginner', sub: 'Only the rhythm. Strike with any key, the hand finds the note.' }, { label: 'Advanced', sub: 'The real notes: J dong, K ding, L tch.' }]); L.adv = i === 1; }
-export function equip(bow) { const p = G.player; Object.assign(p.o, { left: 'berimbau', right: 'baqueta', bow }); S.setBow(bow); p.wear(p.who); }
-export function putDown() { const p = G.player; p.o.left = p.o.right = null; p.pose = null; S.setBow('gunga'); p.wear(p.who); }
+export function equip(bow) { const p = G.player; Object.assign(p.o, { left: 'berimbau', right: 'baqueta', bow }); G.world.bows?.forEach(b => b.visible = false); S.setBow(bow); p.wear(p.who); }
+export function putDown() { const p = G.player; G.world.bows?.forEach(b => b.visible = true); p.o.left = p.o.right = null; p.pose = null; S.setBow('gunga'); p.wear(p.who); }
 export const verdict = r => r > .9 ? 'The whole roda heard you.' : r > .7 ? 'Good. The circle moved with you.' : r > .5 ? 'It held together. Barely.' : 'The circle lost you a few times.';
 void pop;
