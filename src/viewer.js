@@ -1,0 +1,18 @@
+import './drawn.js'; import * as THREE from 'three'; import { loadCast, makePerson, clipInfo } from './rig.js';
+(async () => { await loadCast(); const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.style.margin = 0; document.body.append(r.domElement); r.setSize(innerWidth, innerHeight); r.outputColorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Scene(); s.background = new THREE.Color(0x8a8478); s.add(new THREE.HemisphereLight(0xffffff, 0x887766, 2)); const d = new THREE.DirectionalLight(0xfff0dd, 2.5); d.position.set(3, 4, 3); s.add(d, new THREE.GridHelper(40, 40));
+  const c = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, .1, 100);
+  let people = [];
+  window.row = (list, dist = 11, ang = .35, gap = 1.35) => { people.forEach(p => s.remove(p.root)); people = []; const n = list.length;
+    list.forEach(([who, clip, k, opt], i) => { const p = makePerson(who, opt || {}); p.root.position.x = (i - (n - 1) / 2) * gap; p.root.rotation.y = ang; s.add(p.root); const m = new THREE.AnimationMixer(p.root), cl = p.clips[clip]; m.clipAction(cl).play(); m.setTime(cl.duration * k * .999); p.drape?.(); people.push(p); });
+    c.position.set(0, 1.5, dist); c.lookAt(0, .9, 0); r.render(s, c); };
+  window.close_ = (list, y = 1.62, dist = 3.2, ang = .3) => { row(list, 11, ang, .62); c.position.set(0, y, dist); c.lookAt(0, y, 0); r.render(s, c); };
+  window.strip = (who, clip, n = 9, opt, ang) => row(Array.from({ length: n }, (_, i) => [who, clip, i / (n - 1), opt]), 11, ang);
+  // probe(clip, step): time, then left foot, right foot and chest-forward in body space (x left, y up, z forward)
+  window.probe = (clip, st = .1, who = 'hero1') => { const p = makePerson(who), m = new THREE.AnimationMixer(p.root), cl = p.clips[clip], B = {}; p.root.traverse(o => { if (o.isBone) B[o.name.replace(/^mixamorig:?/, '')] = o; }); m.clipAction(cl).play(); const out = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), f = x => +x.toFixed(2);
+    for (let t = 0; t < cl.duration; t += st) { m.setTime(t); p.root.updateMatrixWorld(true); const g = n => { B[n].getWorldPosition(v); return [f(v.x), f(v.y), f(v.z)]; }; const l = g('LeftToeBase'), r = g('RightToeBase'); B.Hips.getWorldPosition(v); const hy = f(v.y); const a = B.LeftUpLeg.getWorldPosition(new THREE.Vector3()), b = B.RightUpLeg.getWorldPosition(new THREE.Vector3()), d = a.sub(b); out.push([f(t), l, r, hy, Math.round(Math.atan2(-d.z, d.x) * 57.3)]); } return out; };
+  // elbows(clip): smallest and largest bend of each elbow over the clip, in degrees (180 = a stiff straight arm)
+  window.elbows = (clip, who = 'hero1') => { const p = makePerson(who), m = new THREE.AnimationMixer(p.root), cl = p.clips[clip], g = n => p.B[n].getWorldPosition(new THREE.Vector3()), out = {}; m.clipAction(cl).play(); for (const s of ['Left', 'Right']) { let a = 999, b = 0; for (let k = 0; k < 1; k += .03) { m.setTime(cl.duration * k); p.root.updateMatrixWorld(true); const e = g(s + 'ForeArm'), d = g(s + 'Arm').sub(e).angleTo(g(s + 'Hand').sub(e)) * 57.3; a = Math.min(a, d); b = Math.max(b, d); } out[s] = [Math.round(a), Math.round(b)]; } return out; };
+  // gap(clip): distance between the hands over the clip, for counting claps
+  window.gap = (clip, who = 'hero1') => { const p = makePerson(who), m = new THREE.AnimationMixer(p.root), cl = p.clips[clip], g = n => p.B[n].getWorldPosition(new THREE.Vector3()), out = []; m.clipAction(cl).play(); for (let k = 0; k < 1; k += .03) { m.setTime(cl.duration * k); p.root.updateMatrixWorld(true); out.push(Math.round(g('LeftHand').distanceTo(g('RightHand')) * 100)); } return out; };
+  window.info = clipInfo; window.ready = 1; })();
