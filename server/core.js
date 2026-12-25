@@ -2,14 +2,17 @@
 // A Room is one quilombo with the people in it. The Atlas is the map with all quilombos.
 // A connection has send(text), close() and st (a small object that is kept while the room sleeps).
 import { WILD, DISHES, COOKING, begin, make, move, apart, sow, wet, reap, inBloom, lodge } from './home.js';
-export const MAX = 10, BEDS = 12, MINE = 4, GAME = 20, TOWNS = 300;
+import { plan as plot, watched, warning, nightIn, muster, step, over, claim, moved, release, wound, result } from './raid.js';
+export { nightIn };
+// MAX: how many people can play in one place at a time. FOLK: how many can live in a quilombo, players and villagers together
+export const MAX = 15, FOLK = 100, BEDS = 12, MINE = 4, GAME = 20, TOWNS = 300;
 const LOOKS = new Set(['hero3', 'kito', 'luzia', 'amaro', 'joana', 'bento', 'zefa', 'tião', 'rosa', 'carrier', 'dita', 'joaquim']), ANIMS = new Set(['idle', 'ginga', 'clap', 'berimbau', 'sit', 'pick', 'pour', 'cheer', 'drum', 'lie']);
 const KICKS = new Set(['ponteira', 'queixada', 'armada', 'rasteira', 'chapa', 'bencao', 'frente', 'meialua', 'meialua_au', 'esquiva', 'au', 'backflip']), CROPS = { beans: 2, corn: 5, gourd: 8, cassava: 15, okra: 4 };
 /* ---------- a life online: reputation, ranks, wounds and age ---------- */
 // Only time in which the person really plays counts. A year goes by every YEAR minutes. Whoever has the reputation of a master and is old enough becomes one: from then on they do not get older, only wiser
 export const CITY = 'a-cidade', YEAR = 5, YOUNG = 18, ELDER = 70, MATURE = 45, RANKS = [['Newcomer', 0], ['Player', 30], ['Bamba', 100], ['Contramestre', 220], ['Mestre', 400]], PLAYS = { drum: 1, viola: 2, medio: 3, gunga: 4 }, BOUT = 120;
 export const ageOf = me => Math.min(ELDER, YOUNG + Math.floor((me.ma || me.m) / YEAR)), rankOf = me => me.ma ? 4 : Math.min(3, RANKS.findLastIndex(q => me.r >= q[1])), wisdom = me => me.ma ? Math.floor((me.m - me.ma) / 10) : 0;
-export const newborn = () => ({ m: 0, r: 0, w: 0, l: 0, b: 0, h: 0, ma: 0, v: {} }); // minutes, reputation, wins, losses, people beaten, wound, when they became a master, how often each person was beaten
+export const newborn = () => ({ m: 0, r: 0, w: 0, l: 0, b: 0, h: 0, ma: 0, v: {}, sk: { str: 0, spd: 0, acc: 0 }, x: {} }); // minutes, reputation, wins, losses, people beaten, wound, when they became a master, how often each person was beaten
 const HIT = { ponteira: 7, queixada: 10, armada: 14, rasteira: 6, chapa: 9, bencao: 8, frente: 11, meialua: 24, meialua_au: 17 }, card = me => ({ ag: ageOf(me), rk: rankOf(me), hu: me.h || 0 }), WOUND = new Set(['cut', 'rib', 'ankle']);
 const num = (v, a, b) => Math.max(a, Math.min(b, Number.isFinite(+v) ? Math.round(+v * 100) / 100 : 0));
 // names: letters only, short, and nothing ugly in English or Portuguese (also with numbers for letters or spaces between them)
@@ -36,9 +39,17 @@ export const BUILDINGS = {
   traps: { at: [[7.6, 35.5, 0]], need: [{ log: 4, thatch: 3 }] },
   heal: { at: [[24.4, -.6, -1.6]], need: [{ log: 3, clay: 4, thatch: 3 }] },
   roda: { at: [[-6.6, 2.2, 1.8]], need: [{ log: 5, clay: 5, thatch: 2 }] },
+  // outside the fence. layout() looks for the best ground in each quilombo. pop: how many people must live here before it makes sense
+  field: { at: [], pop: [14, 26, 45, 65], need: [{ log: 4, stone: 2 }, { log: 5, stone: 3 }, { log: 6, stone: 4 }, { log: 6, stone: 5 }] },
+  hamlet: { at: [], pop: [20, 32, 44, 56, 68, 80], need: [{ log: 8, clay: 8, thatch: 8 }, { log: 9, clay: 9, thatch: 9 }, { log: 10, clay: 10, thatch: 10 }, { log: 11, clay: 11, thatch: 10 }, { log: 12, clay: 12, thatch: 11 }, { log: 13, clay: 13, thatch: 12 }] },
+  forge: { at: [], pop: [24], need: [{ log: 6, clay: 6, stone: 8 }] },
+  lookout: { at: [], pop: [30], need: [{ log: 10, stone: 6, thatch: 3 }] },
 };
 // Every quilombo lies differently in its own country. Its id decides: which side the river is on, how it bends, where the hill and the open fields are, how the houses stand.
 // Pedra Alta keeps the first plan. lay is the same on the server and in the game, because the server checks where people stand
+// the paths of the open land [from x, z, to x, z], for the first plan
+export const ROADS = [[0, 26, 0, 46], [0, 46, -20, 58], [0, 46, 20, 60], [20, 60, 30, 88], [-20, 58, -30, 74], [29, 6, 42, 0], [42, 0, 52, -28], [42, 0, 50, 34], [42, 0, 90, 8], [-29, -6, -46, -2], [-46, -2, -51, 18], [-46, -2, -48, -26], [-48, -26, -20, -44], [-20, -44, 4, -52], [4, -52, 34, -70], [4, -52, 2, -90], [52, -28, 34, -70], [-20, 58, -50, 42]];
+const offRoad = (x, z) => Math.min(...ROADS.map(([a, b, c, d]) => { const u = c - a, v = d - b, k = Math.max(0, Math.min(1, ((x - a) * u + (z - b) * v) / (u * u + v * v))); return Math.hypot(x - a - u * k, z - b - v * k); }));
 const PLANS = new Map(), num32 = s => [...String(s)].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 export function layout(id) { if (PLANS.has(id)) return PLANS.get(id); const plain = !id || id === 'pedra-alta', h = plain ? 0 : num32(id), dice = n => (num32(id + '/' + n) >>> 8) % 1000 / 1000, m = plain ? 1 : h >>> 5 & 1 ? -1 : 1, s = plain ? 0 : h >>> 9 & 1;
   const [base, amp, fq, ph] = plain ? [60, 8, .045, 0] : [[60, 8, .045, 0], [63, 13, .036, 1.3], [56, 5, .085, .6], [62, 11, .055, 3.4]][h >>> 12 & 3], bend = z => -base + amp * Math.sin(z * fq + ph), river_ = z => m * bend(z), zz = z => s ? 2 - z : z, off = n => plain ? 0 : (dice(n) - .5) * 5;
@@ -47,16 +58,22 @@ export function layout(id) { if (PLANS.has(id)) return PLANS.get(id); const plai
   // seeds, fish and game: each spot moves along until it is clear of everything else
   const hill = [m * 57, zz(-38)], quiet = [[m * -33, 77], [hill[0] + m * 2, hill[1] - 1], [m * 37, -74], [river_(-64) + m * 9, -64]], open = (x, z) => nodes.every(q => Math.hypot(q[1] - x, q[2] - z) > 5.6) && quiet.every(q => Math.hypot(q[0] - x, q[1] - z) > 6) && Math.hypot(hill[0] - x, hill[1] - z) > 6 && Math.abs(x - river_(z)) > 15 && Object.values(at).flat().every(q => Math.hypot(q[0] - x, q[1] - z) > 5), finds = [];
   for (const [k, a, r] of WILD) { if (k === 'fish') { finds.push([k, river_(r) + m * 8.1, r]); continue; } for (let j = 0; j < 60; j++) { const A = m * (a + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * .11), R = Math.min(78, r + j % 3 * 3), x = Math.sin(A) * R, z = Math.cos(A) * R; if (j < 59 && !(open(x, z) && finds.every(q => Math.hypot(q[1] - x, q[2] - z) > 6))) continue; finds.push([k, x, z]); break; } }
+  // fields, small villages, the forge and the lookout: the spot with the most room round it, not too far out
+  { const put = [], spot = (r, near, far) => { let best = null, top = -99; for (let i = 0; i < 90; i++) for (let R = near; R <= far; R += 3) { const a = i / 90 * Math.PI * 2, x = Math.sin(a) * R, z = Math.cos(a) * R, gap = Math.min(...nodes.map(q => Math.hypot(q[1] - x, q[2] - z) - r - 2.2), ...finds.map(q => Math.hypot(q[1] - x, q[2] - z) - r - 1.5), ...quiet.map(q => Math.hypot(q[0] - x, q[1] - z) - r - 3), ...put.map(q => Math.hypot(q[0] - x, q[1] - z) - r - q[2] - 2), Math.abs(x - river_(z)) - r - 11, Math.hypot(hill[0] - x, hill[1] - z) - r - 17, offRoad(m * x, z) - r * .8), s = Math.min(gap, 1.5) - (R - near) * .012; if (s > top) { top = s; best = [x, z]; } } put.push([...best, r]); return best; }, face = ([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10, Math.atan2(-x, -z)];
+    at.hamlet = []; at.field = []; for (let i = 0; i < 4; i++) at.hamlet.push(face(spot(7.5, 44, 74))); at.forge = [face(spot(4, 38, 60))]; for (let i = 0; i < 4; i++) at.field.push(face(spot(5.5, 40, 76))); for (let i = 0; i < 2; i++) at.hamlet.push(face(spot(7, 44, 80))); const k = Math.hypot(...hill); at.lookout = [[hill[0] - hill[0] / k * 6, hill[1] - hill[1] / k * 6, Math.atan2(-hill[0], -hill[1])]]; }
   const L = { id: id || 'pedra-alta', plain, m, s, river: river_, NODES: nodes, FINDS: finds, at, PILE: { x: m * PILE.x, z: PILE.z }, GATES: GATES.map(([a, w]) => [(m * a + Math.PI * 2) % (Math.PI * 2), w]).sort((a, b) => a[0] - b[0]), hill: [m * 57, zz(-38)], high: plain ? 1 : .8 + dice('hill') * .75, look: plain ? 0 : 1 + (h >>> 16) % 4, woods: plain ? 1 : .7 + dice('woods') * .7 }; if (PLANS.size > 400) PLANS.clear(); PLANS.set(id, L); return L; }
 export const STEPS = Object.values(BUILDINGS).reduce((n, b) => n + b.need.length, 0);
 export const village = (now = Date.now()) => ({ d: 1, at: now, s: { log: 0, clay: 0, stone: 0, thatch: 0, food: 12 }, b: {}, n: 8, h: 50, g: {}, r: 0, ra: 0, nx: 4, f: 0 });
 const lim = (v, a, b) => Math.max(a, Math.min(b, v)), lv = (v, k) => v.b[k] || 0;
 export const level = lv, built = v => Object.keys(BUILDINGS).reduce((n, k) => n + lv(v, k), 0), sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
-export const room = v => 10 + 4 * lv(v, 'house'), larderMax = v => 40 + 60 * lv(v, 'store'), pileMax = v => 40 + 40 * lv(v, 'store'), eats = v => Math.ceil(v.n / 3), makes = v => 4 * lv(v, 'mill') + 4 * lv(v, 'weir');
-export const safety = v => Math.min(100, 8 + 24 * lv(v, 'wall') + 18 * lv(v, 'tower') + 16 * lv(v, 'traps') + Math.min(10, v.n / 3 | 0));
+// v.n villagers and v.p players who have their bed here
+export const folk = v => v.n + (v.p || 0);
+export const room = v => Math.min(FOLK, 10 + 4 * lv(v, 'house') + Math.round(74 * lv(v, 'hamlet') / 6)), larderMax = v => 40 + 60 * lv(v, 'store'), pileMax = v => 40 + 40 * lv(v, 'store'), eats = v => Math.ceil(folk(v) / 3), makes = v => 4 * lv(v, 'mill') + 4 * lv(v, 'weir') + 7 * lv(v, 'field');
+export const safety = v => Math.min(100, 8 + 20 * lv(v, 'wall') + 14 * lv(v, 'tower') + 12 * lv(v, 'traps') + 10 * lv(v, 'lookout') + 8 * lv(v, 'forge') + Math.min(10, folk(v) / 5 | 0));
 // where harmony is heading: a roof for everybody, food in the store, a place to play, a place to heal, and flowers (bl: how many are in bloom)
-export const wish = v => lim(38 + (v.n <= room(v) ? 8 : -14) + (v.s.food >= eats(v) * 2 ? 10 : 0) + 18 * lv(v, 'roda') + 14 * lv(v, 'heal') + 6 * lv(v, 'well') + (safety(v) >= 50 ? 6 : 0) + Math.min(8, v.bl || 0), 0, 100);
-export const cost = (v, k) => BUILDINGS[k]?.need[lv(v, k)] || null, afford = (v, k) => { const c = cost(v, k); return !!c && Object.entries(c).every(([m, n]) => v.s[m] >= n); };
+export const wish = v => lim(38 + (folk(v) <= room(v) ? 8 : -14) + (v.s.food >= eats(v) * 2 ? 10 : 0) + 18 * lv(v, 'roda') + 14 * lv(v, 'heal') + 6 * lv(v, 'well') + (safety(v) >= 50 ? 6 : 0) + Math.min(8, v.bl || 0), 0, 100);
+export const waits = (v, k) => { const n = BUILDINGS[k].pop?.[lv(v, k)] || 0; return folk(v) < n ? n : 0; }; // how many people it needs first
+export const cost = (v, k) => Object.hasOwn(BUILDINGS, k) && !waits(v, k) && BUILDINGS[k].need[lv(v, k)] || null, afford = (v, k) => { const c = cost(v, k); return !!c && Object.entries(c).every(([m, n]) => v.s[m] >= n); };
 export const ripe = (v, i, now) => !v.g[i] || now - v.g[i] > REGROW;
 export const calm = (v, n) => { v.h = lim(Math.round(v.h + n), 0, 100); };
 export const stock = (v, food) => { v.s.food = lim(v.s.food + food, 0, larderMax(v)); };
@@ -64,12 +81,12 @@ export function take(v, bag, i, now) { const q = NODES[i]; if (!q || !ripe(v, i,
 export function give(v, bag) { const got = { ...bag }; for (const k in bag) { if (k === 'fruit') stock(v, bag[k] * 2); else if (MATS.includes(k)) v.s[k] = Math.min(pileMax(v), v.s[k] + bag[k]); delete bag[k]; } return got; }
 // q: how well the people kept the beat while they worked, 0 to 1
 export function raise(v, k, q = .5) { if (!Object.hasOwn(BUILDINGS, k) || !afford(v, k)) return 0; for (const [m, n] of Object.entries(cost(v, k))) v.s[m] -= n; v.b[k] = lv(v, k) + 1; calm(v, 2 + Math.round(4 * lim(q, 0, 1))); return v.b[k]; }
-export const feastCost = v => Math.max(8, v.n); export function feast(v) { if (v.f === v.d || v.s.food < feastCost(v)) return 0; v.s.food -= feastCost(v); v.f = v.d; calm(v, 14); return 1; }
+export const feastCost = v => Math.min(40, Math.max(8, folk(v))); export function feast(v) { if (v.f === v.d || v.s.food < feastCost(v)) return 0; v.s.food -= feastCost(v); v.f = v.d; calm(v, 14); return 1; }
 // one day goes by. Tells what happened
-export function dawn(v, now, rnd = Math.random) { v.d++; v.at = now; const e = eats(v), m = makes(v), o = { d: v.d, eat: e, made: m, came: 0, left: 0, hungry: 0, work: {}, raid: 0 }; v.s.food += m - e; if (v.s.food < 0) { v.s.food = 0; o.hungry = 1; calm(v, -12); } stock(v, 0); calm(v, (wish(v) - v.h) * .3);
-  for (let i = Math.floor(v.n / 5 * v.h / 50 + rnd()); i > 0; i--) { const k = MATS[rnd() * 4 | 0]; if (v.s[k] < pileMax(v)) { v.s[k]++; o.work[k] = (o.work[k] || 0) + 1; } }
-  if (o.hungry && v.h < 25 && v.n > 6) { v.n--; o.left = 1; } else if (!o.hungry && v.h >= 40 && v.n < room(v) && v.s.food >= e) { o.came = Math.min(room(v) - v.n, 1 + (v.h >= 62) + (v.h >= 80)); v.n += o.came; }
-  if (v.d >= v.nx) { v.nx = v.d + 4; v.ra = now + WARN; o.raid = 1; } return o; }
+export function dawn(v, now, rnd = Math.random, night = nightIn(now)) { v.d++; v.at = now; const e = eats(v), m = makes(v), o = { d: v.d, eat: e, made: m, came: 0, left: 0, hungry: 0, work: {}, raid: 0 }; v.s.food += m - e; if (v.s.food < 0) { v.s.food = 0; o.hungry = 1; calm(v, -12); } stock(v, 0); calm(v, (wish(v) - v.h) * .3);
+  for (let i = Math.floor((Math.min(v.n, 30) / 5 + Math.max(0, v.n - 30) / 12) * v.h / 50 + rnd()); i > 0; i--) { const k = MATS[rnd() * 4 | 0]; if (v.s[k] < pileMax(v)) { v.s[k]++; o.work[k] = (o.work[k] || 0) + 1; } }
+  if (o.hungry && v.h < 25 && v.n > 6) { v.n--; o.left = 1; } else if (!o.hungry && v.h >= 40 && folk(v) < room(v) && v.s.food >= e) { const f = room(v) - folk(v); o.came = Math.min(f, 1 + (v.h >= 62) + (v.h >= 80) + (f / 8 | 0)); v.n += o.came; }
+  if (v.d >= v.nx) { v.nx = v.d + (v.r > 5 ? 3 : 4); v.kd = plot(v, night, rnd); v.ra = now + warning(v); v.sn = watched(v, v.kd) ? 0 : 1; o.raid = v.sn ? 0 : 1; o.kind = v.sn ? '' : v.kd; } return o; }
 export const danger = v => Math.min(96, 20 + 9 * v.r);
 // the hunters arrive. more: help from the people standing at the gate. Returns how the village did
 export function raided(v, more = 0) { const a = danger(v), d = safety(v) + more; v.ra = 0; v.r++; const won = d >= a; let lost = 0; if (won) calm(v, 6); else { lost = Math.ceil(v.s.food / 3); v.s.food -= lost; calm(v, -10); } return { won, lost, a, d }; }
@@ -82,7 +99,7 @@ export class Room {
   // book: where the life of each person is kept, the same for all places. { get(who), put(who, me, name), top() }
   constructor(store, conns, tell = () => {}, now = Date.now, book = new Shelf(), rnd = Math.random) { Object.assign(this, { store, conns, tell, now, book, rnd }); }
   get street() { return this.town === CITY; }
-  async load() { if (this.beds) return; this.beds = await this.store.get('beds') || Array(BEDS).fill(null); this.crops = await this.store.get('crops') || 0; this.v = await this.store.get('v') || village(this.now()); this.D = await this.store.get('things') || begin(); this.C = await this.store.get('cots') || []; }
+  async load() { if (this.beds) return; this.beds = await this.store.get('beds') || Array(BEDS).fill(null); this.crops = await this.store.get('crops') || 0; this.v = await this.store.get('v') || village(this.now()); this.D = await this.store.get('things') || begin(); this.C = await this.store.get('cots') || []; this.v.p = this.C.length; this.R = await this.store.get('raid') || null; if (this.R && this.now() - this.R.t > 300000) this.R = null; }
   people() { return [...this.conns()].filter(c => c.st?.id); }
   all(m, not) { const s = JSON.stringify(m); for (const c of this.people()) if (c !== not) try { c.send(s); } catch {} }
   one(c, m) { try { c.send(JSON.stringify(m)); } catch {} }
@@ -91,20 +108,35 @@ export class Room {
   voice(c, b) { const st = c.st, now = this.now(), n = b.byteLength; if (!st?.id || !(n > 8 && n <= 900)) return; const q = Math.min(20, (c.vq ?? 20) + (now - (c.vt ?? now)) * .0125); c.vt = now; if (q < 1) { c.vq = q; return; } c.vq = q - 1; const o = new Uint8Array(n + 1); o[0] = st.id; o.set(new Uint8Array(b.buffer || b, b.byteOffset || 0, n), 1); for (const p of this.people()) { if (p === c || Math.hypot(p.st.x - st.x, p.st.z - st.z) > EARSHOT) continue; if (p.st.ear) try { p.send(o); } catch {} else if (!(now - p.vh < 60000)) { p.vh = now; this.one(p, { t: 'talks', id: st.id }); } } }
   // the roda: seats 1 and 2 play, then a line of people who want in. seat: 1 | 2 | 0, q: when they joined the line, s: when they sat down
   roda() { const P = this.people(), at = n => P.find(c => c.st.seat === n)?.st.id || 0; return { t: 'roda', a: at(1), b: at(2), line: P.filter(c => c.st.q).sort((a, b) => a.st.q - b.st.q).map(c => c.st.id) }; }
-  set(c, o) { c.st = { ...c.st, ...o }; }
+  set(c, o) { const sat = c.st.seat; c.st = { ...c.st, ...o, ...(o.seat ? { g: 0, gn: 0 } : {}) }; if (o.seat === 0 && sat && !this.street) this.bow(c); }
+  /* the roda of a quilombo: nobody is knocked out, but everybody watches. A dodge and a clean golpe count for you, a golpe you did not see counts against you */
+  learn(me, k, n = 1, most = 5) { const x = { ...me.x }, sk = { ...me.sk }; if ((sk[k] || 0) < most) { x[k] = (x[k] || 0) + n; if (x[k] >= 12 * ((sk[k] || 0) + 1)) { x[k] = 0; sk[k] = (sk[k] || 0) + 1; } } return { ...me, x, sk }; }
+  played(c, o, ok, now) { const k = o.st.k; if (!k || now - k.t > 4000) return; this.set(o, { k: null }); const up = (p, s, how) => { this.set(p, { g: (p.st.g || 0) + s, gn: (p.st.gn || 0) + 1 }); let me = p.st.me; for (const h of how) me = this.learn(me, h); if (how.length) this.life(p, me); }; if (ok) { up(c, 1, ['spd']); up(o, 0, []); } else { up(c, -1, []); up(o, k.r ? 2 : 1, k.r ? ['str', 'acc'] : ['str']); } }
+  // the end of a game: what people say about it. Not more than so much in twenty minutes, and a title is never taken away again
+  bow(c) { const { g = 0, gn = 0 } = c.st, me = { ...c.st.me }; if (gn < 4) return; let d = lim(Math.round(g / 2), -4, 5); if (!(me.m - (me.qt ?? -99) < 20)) { me.qt = me.m; me.qr = 0; } if (d > 0) { d = Math.min(d, 12 - me.qr); me.qr += d; } const r = Math.max(RANKS[rankOf(me)][1] * (me.ma ? 0 : 1), 0, me.r + d); d = r - me.r; me.r = r; this.set(c, { g: 0, gn: 0 }); this.one(c, { t: 'game', d, g }); this.life(c, me); this.keep(c); }
   settle(force) { const P = this.people(), now = this.now(); let ch = force, w = 0; for (;;) { const nx = P.filter(c => c.st.q).sort((a, b) => a.st.q - b.st.q)[0]; if (!nx) break; const free = [1, 2].find(n => !P.some(c => c.st.seat === n)); if (free) { this.set(nx, { seat: free, s: now, q: 0 }); ch = 1; continue; } // buying in: whoever has played longest gives up the place
       const old = P.filter(c => c.st.seat).sort((a, b) => a.st.s - b.st.s)[0], young = P.filter(c => c.st.seat).sort((a, b) => b.st.s - a.st.s)[0], left = (this.street ? BOUT : GAME) * 1000 - (now - young.st.s); if (left > 0) { w = Math.ceil(left / 1000); this.one(nx, { t: 'soon', s: w }); break; } const seat = old.st.seat; this.set(old, { seat: 0, s: 0 }); this.set(nx, { seat, s: now, q: 0 }); ch = 1; } if (ch) { this.all(this.roda()); if (this.street) for (const c of P) { const vs = c.st.seat ? P.find(p => p !== c && p.st.seat)?.st.id || 0 : -1; if (c.st.vs === vs) continue; this.set(c, { vs }); if (vs < 0) continue; this.set(c, { hp: 100, k: null, kn: now + 22000 + this.rnd() * 35000, kw: 0 }); this.all({ t: 'hp', id: c.st.id, hp: 100, by: 0 }); } } }
   /* the street: here a golpe is a golpe */
   hit(c, o, now) { const k = o.st.k; if (!k || now - k.t > 4000 || !HIT[k.n]) return; this.set(o, { k: null }); const dmg = Math.round(HIT[k.n] * (k.r ? 1.6 : .8)), hp = Math.max(0, c.st.hp - dmg); this.set(c, { hp }); this.all({ t: 'hp', id: c.st.id, by: o.st.id, hp, r: k.r }); return hp ? 0 : this.ko(c, o); }
   async ko(c, o) { const L = { ...c.st.me }, W = { ...o.st.me, v: { ...o.st.me.v } }, id = c.st.who.slice(0, 8), n = W.v[id] || 0, up = n > 4 ? 0 : Math.max(1, Math.round((10 + 5 * rankOf(L)) / (n + 1))); W.v[id] = n + 1; const ks = Object.keys(W.v); if (ks.length > 40) delete W.v[ks.find(k => k !== id)]; W.w++; if (!n) W.b++; W.r += up; L.l++; if (!n) L.r++; if (!L.h && this.rnd() < .6) L.h = this.rnd() < .5 ? 'rib' : 'ankle'; this.set(c, { seat: 0, s: 0, q: 0, hp: 100 }); this.all({ t: 'ko', id: c.st.id, by: o.st.id, up }); this.life(c, L); this.life(o, W); await this.keep(c); await this.keep(o); this.settle(1); }
+  /* a raid (raid.js). It lives in the memory of the room: when everybody is gone, so are the hunters */
+  siege() { const now = this.now(); this.R = muster(this.v, layout(this.town), now, { night: nightIn(now), rnd: this.rnd, people: this.people().length, safe: safety(this.v), folk: folk(this.v) }); return this.raid(); }
+  raid(ev) { this.all({ t: 'raid', R: this.R, ev }); return this.store.put('raid', this.R); } // written down: the room may fall asleep
+  async fight(now, ev = []) { const R = this.R, v = this.v; if (!R || now < (this.rt || 0) && !ev.length) return; this.rt = now + 250; const seen = R.seen, E = [...ev, ...step(R, v, now)]; if (E.length || seen !== R.seen) await this.raid(E); if (E.some(e => ['food', 'man', 'fire', 'down'].includes(e[1]))) { await this.store.put('v', v); this.all({ t: 'v', v }); }
+    if (this.R && over(R, now)) { this.R = null; const at = this.people().length, r = result(R, v, calm); await this.store.put('v', v); await this.raid(); this.all({ t: 'v', v, news: { k: 'raid', at, ...r } }); this.count(); } }
+  async hunt(m, c) { const R = this.R, now = this.now(), st = c.st; if (!R) return; const i = num(m.i, 0, 20) | 0; if (m.t === 'rc') { if (R.H.filter(h => h.by === st.id).length < 4 && claim(R, i, st.id, st.x, st.z, now)) return this.fight(now, [[i, 'met']]); return; }
+    if (m.t === 'rp') { const L = []; for (const q of Array.isArray(m.L) ? m.L.slice(0, 4) : []) if (Array.isArray(q) && moved(R, q[0] | 0, st.id, num(q[1], -95, 95), num(q[2], -95, 95), num(q[3], -7, 7), now)) L.push([q[0] | 0, num(q[1], -95, 95), num(q[2], -95, 95), num(q[3], -7, 7)]); if (L.length) this.all({ t: 'rp', L }, c); return; }
+    if (m.t === 'rx') { if (release(R, st.id, now)) await this.raid([]); return; }
+    // a golpe on a hunter: not faster than a body can move, not further than a leg can reach
+    const h = R.H[i], d = num(m.d, 0, 99); if (!h || now - (h.lh || 0) < 120 || d < 1) return; h.lh = now; const q = h.by ? h : null; if (q && Math.hypot(q.x - st.x, q.z - st.z) > 9) return; const r = wound(R, this.v, i, d, now); if (r) return this.fight(now, [[i, r > 1 ? 'down' : 'hit', st.id]]); }
   // a new state of somebody's life: they see all of it, the others only what can be seen
   life(c, me) { if (!me.ma && me.r >= RANKS[4][1] && ageOf(me) >= MATURE) me.ma = me.m || .01; const was = JSON.stringify(card(c.st.me)); this.set(c, { me }); this.one(c, { t: 'me', me: this.mine(me) }); const k = card(me); if (JSON.stringify(k) !== was) this.all({ t: 'who', id: c.st.id, ...k }, c); }
-  mine(me) { const { v, ...q } = me; return { ...q, ...card(me), wi: wisdom(me) }; }
+  mine(me) { const { v, x, qt, qr, ...q } = me; return { ...q, ...card(me), wi: wisdom(me) }; }
   async keep(c) { await this.book.put(c.st.who, c.st.me, c.st.name); this.set(c, { sv: this.now() }); }
   /* what people make, plant and cook, and where they sleep. The rules are in home.js */
   th(q, who) { const { who: w, ...o } = q; return { ...o, mine: w === who ? 1 : 0 }; }
   cots(who) { return this.C.map(({ who: w, by, c }) => ({ by, c, mine: w === who ? 1 : 0 })); }
-  async rest() { await this.store.put('cots', this.C); for (const p of this.people()) this.one(p, { t: 'cots', L: this.cots(p.st.who) }); }
+  async rest() { await this.store.put('cots', this.C); if (this.v.p !== this.C.length) { this.v.p = this.C.length; await this.store.put('v', this.v); this.all({ t: 'v', v: this.v }); } for (const p of this.people()) this.one(p, { t: 'cots', L: this.cots(p.st.who) }); }
   // a bed in the place where somebody lives. Whoever moves away gives it back
   async lodge(c) { if (this.street) return; const st = c.st, n = this.C.length, had = this.C.find(q => q.who === st.who); if (st.home === c.town) { lodge(this.C, st.who, st.name, this.now(), new Set(this.people().map(p => p.st.who))); } else if (had) this.C = this.C.filter(q => q !== had); else return; if (had && n === this.C.length) return this.store.put('cots', this.C); return this.rest(); }
   async homely(m, c) { const st = c.st, v = this.v, D = this.D, now = this.now(), L = layout(c.town), who = st.who, x = num(m.x, -30, 30), z = num(m.z, -30, 30), a = num(m.a, -7, 7), i = num(m.i, 0, 1e9) | 0, near = q => q && Math.hypot(q.x - st.x, q.z - st.z) < 9; let q = null, gone = 0, news = null;
@@ -120,21 +152,23 @@ export class Room {
     else if (m.t === 'give') { if (!sum(bag) || !near(L.PILE, 10)) return; const got = give(v, bag); this.set(c, { bag }); this.one(c, { t: 'bag', bag }); news = { k: 'gave', by: st.name, id: st.id, got }; }
     else if (m.t === 'build') { const q = num(m.q, 0, 1); if (typeof m.k !== 'string' || !raise(v, m.k, q)) { this.one(c, { t: 'v', v }); return; } news = { k: 'built', by: st.name, id: st.id, b: m.k }; }
     else if (m.t === 'feast') { if (!feast(v)) return; news = { k: 'feast', by: st.name, id: st.id }; }
-    else if (m.t === 'day') { if (v.ra && now >= v.ra) { const at = this.people().filter(p => p.st.z > 14 && p.st.z < 44 && Math.abs(p.st.x) < 16).length; news = { k: 'raid', at, ...raided(v, 12 * at) }; } else if (now - v.at >= DAY) { v.bl = inBloom(this.D, now); news = { k: 'day', ...dawn(v, now) }; } else return; this.count(); }
+    else if (m.t === 'day') { if (this.R) return; if (v.ra && now >= v.ra) await this.siege(); else if (now - v.at >= DAY) { v.bl = inBloom(this.D, now); news = { k: 'day', ...dawn(v, now) }; } else return; this.count(); }
     await this.store.put('v', v); this.all({ t: 'v', v, news }); }
   async open(c) { this.town = c.town; await this.load(); c.st = { n: 0, at: this.now(), tk: 40 }; }
   count() { this.said = this.now(); this.tell({ here: this.people().length, crops: this.crops, folk: this.v.n, P: this.people().map(c => [c.st.name, rankOf(c.st.me)]) }); }
   async message(c, text) { await this.load(); if (typeof text !== 'string') return this.voice(c, text); const now = this.now(), st = c.st; if (!st) return; // everybody gets 25 messages a second, no more
     const gap = now - st.at, tk = Math.min(40, st.tk + gap * .025) - 1; if (tk < -200) { c.close(); return; } st.tk = tk; st.at = now; c.st = st; if (tk < 0) return; if (typeof text !== 'string' || text.length > 400) return; let m; try { m = JSON.parse(text); } catch { return; } if (!m || typeof m !== 'object') return;
     if (m.t === 'hi') { if (st.id) return; const name = cleanName(m.name); if (!name) { this.one(c, { t: 'no', why: 'name' }); return; } if (this.people().length >= MAX) { this.one(c, { t: 'no', why: 'full' }); return; } const key = String(m.key || '').slice(0, 40), used = new Set(this.people().map(p => p.st.id)); if (key.length < 8) return; let id = 1; while (used.has(id)) id++; const who = await fingerprint(key), me = { ...newborn(), ...await this.book.get(who) }; for (const p of this.people()) if (p.st.who === who) { this.leave(p); p.st = null; p.close(); }
-      c.st = { ...st, id, name, who, look: LOOKS.has(m.look) ? m.look : 'kito', sty: /^[0-9a-z]{5}$/.test(m.sty) ? m.sty : '', home: String(m.home || '').slice(0, 40), x: num(m.x, -95, 95), z: num(m.z, -95, 95), y: 0, a: 'idle', seat: 0, q: 0, s: 0, hp: 100, me, sv: now }; this.one(c, { t: 'welcome', id, now, lay: 1, me: this.mine(me), people: this.people().filter(p => p !== c).map(p => this.pub(p)), beds: this.beds.map(b => this.bed(b, who)), roda: this.roda(), crops: this.crops, v: this.wake(c), dec: 1, vo: 1, th: this.D.L.map(q => this.th(q, who)), cots: this.cots(who) }); this.all({ t: 'join', p: this.pub(c) }, c); this.count(); return this.lodge(c); }
+      c.st = { ...st, id, name, who, look: LOOKS.has(m.look) ? m.look : 'kito', sty: /^[0-9a-z]{5}$/.test(m.sty) ? m.sty : '', home: String(m.home || '').slice(0, 40), x: num(m.x, -95, 95), z: num(m.z, -95, 95), y: 0, a: 'idle', seat: 0, q: 0, s: 0, hp: 100, me, sv: now }; this.one(c, { t: 'welcome', id, now, lay: 1, me: this.mine(me), people: this.people().filter(p => p !== c).map(p => this.pub(p)), beds: this.beds.map(b => this.bed(b, who)), roda: this.roda(), crops: this.crops, v: this.wake(c), dec: 1, vo: 1, rk: 1, rd: this.R || null, th: this.D.L.map(q => this.th(q, who)), cots: this.cots(who) }); this.all({ t: 'join', p: this.pub(c) }, c); this.count(); return this.lodge(c); }
     if (!st.id) return; if (now - (this.said || 0) > 180000) this.count();
     if (gap < 60000) { const old = st.me, me = { ...old, m: old.m + Math.max(0, gap) / 60000 }; if (ageOf(old) !== ageOf(me) || wisdom(old) !== wisdom(me) || !me.ma && me.r >= RANKS[4][1] && ageOf(me) >= MATURE) this.life(c, me); else this.set(c, { me }); if (now - (st.sv || 0) > 180000) await this.keep(c); Object.assign(st, c.st); }
     if (this.street && st.seat && now > st.kn && ['m', 'k'].includes(m.t)) { st.kn = now + 60000 + this.rnd() * 60000; st.kw = now; c.st = st; this.all({ t: 'knife', id: st.id }); }
     if (m.t === 'm') { st.x = num(m.x, -95, 95); st.z = num(m.z, -95, 95); st.y = num(m.y, -7, 7); st.a = ANIMS.has(m.a) ? m.a : 'idle'; c.st = st; this.all({ t: 'm', id: st.id, x: st.x, z: st.z, y: st.y, a: st.a }, c); if (st.seat && Math.hypot(st.x, st.z) > 7) { const o = this.people().find(p => p.st.seat && p !== c); if (this.street && o && st.hp <= 35) return this.ko(c, o); // running away when it is nearly over
       this.set(c, { seat: 0, s: 0 }); this.settle(1); } return; }
     if (m.t === 'k') { if (!KICKS.has(m.n)) return; st.x = num(m.x, -95, 95); st.z = num(m.z, -95, 95); st.y = num(m.y, -7, 7); st.k = { n: m.n, r: m.r ? 1 : 0, t: now }; c.st = st; this.all({ t: 'k', id: st.id, n: m.n, x: st.x, z: st.z, y: st.y, r: m.r ? 1 : 0 }, c); return; }
-    if (m.t === 'touch') { const o = this.people().find(p => p.st.seat && p !== c); if (st.seat && o) this.all({ t: 'touch', id: st.id, by: o.st.id, ok: m.ok ? 1 : 0 }, c); if (this.street && st.seat && o && !m.ok) return this.hit(c, o, now); return; }
+    if (m.t === 'touch') { const o = this.people().find(p => p.st.seat && p !== c); if (st.seat && o) this.all({ t: 'touch', id: st.id, by: o.st.id, ok: m.ok ? 1 : 0 }, c); if (this.street && st.seat && o && !m.ok) return this.hit(c, o, now); if (!this.street && st.seat && o) this.played(c, o, m.ok, now); return; }
+    // practice with Kito, while nobody else is there: it teaches, up to a point, and nobody talks about it
+    if (m.t === 'kt') { if (this.street || !st.seat || this.people().some(p => p !== c && p.st.seat) || now - (st.kt || 0) < 2400) return; this.set(c, { kt: now }); this.life(c, this.learn(st.me, ['str', 'spd', 'acc'][num(m.k, 0, 2) | 0], 1, 2)); return; }
     if (m.t === 'cut') { if (!this.street || !st.kw || now - st.kw > 9000) return; const hp = Math.max(1, st.hp - 14); this.set(c, { kw: 0, hp }); this.all({ t: 'hp', id: st.id, hp, by: 0, cut: 1 }); this.life(c, { ...st.me, h: 'cut' }); return this.keep(c); }
     if (m.t === 'npc') { const solo = !this.people().some(p => p !== c && p.st.seat); if (!this.street || !st.seat || !solo || m.won && (now - st.s < 4000 || now - (st.np || 0) < 8000)) return; const me = { ...st.me }; if (m.won) { me.n = (me.n || 0) + 1; me.r += me.r < 120 ? 4 : 1; } else if (!me.h && this.rnd() < .4) me.h = this.rnd() < .5 ? 'rib' : 'ankle'; this.set(c, { np: now, ...(m.won ? {} : { seat: 0, s: 0 }) }); this.life(c, me); await this.keep(c); if (!m.won) this.settle(1); return; }
     if (m.t === 'heal') { if (this.street || !st.me.h) return; this.life(c, { ...st.me, h: 0 }); return this.keep(c); }
@@ -146,6 +180,8 @@ export class Room {
     if (m.t === 'in') { if (this.street && st.me.h) { this.one(c, { t: 'no', why: 'hurt' }); return; } if (!st.seat && !st.q) { this.set(c, { q: now }); this.settle(1); } else this.settle(0); return; }
     if (m.t === 'out') { this.set(c, { seat: 0, q: 0, s: 0 }); this.settle(1); return; }
     if (m.t === 'home') { this.set(c, { home: String(m.home || '').slice(0, 40) }); return this.lodge(c); }
+    if (this.R && !this.street) await this.fight(now);
+    if (['rc', 'rp', 'rh', 'rx'].includes(m.t)) return this.street ? undefined : this.hunt(m, c);
     if (['take', 'give', 'build', 'feast', 'day'].includes(m.t)) return this.village(m, c);
     if (['mk', 'mv', 'rm', 'sow', 'wet', 'reap', 'cook', 'blanket'].includes(m.t)) return this.street ? undefined : this.homely(m, c);
     if (this.street) return; const i = num(m.i, 0, BEDS - 1) | 0, b = this.beds[i]; let got = null;
@@ -154,7 +190,7 @@ export class Room {
     else if (m.t === 'pick') { if (!b || growth(b, now) < 1) return; if (b.who !== st.who && now - b.t < CROPS[b.c] * 60000 + 600000) { this.one(c, { t: 'no', why: 'theirs' }); return; } got = b.c; this.beds[i] = null; this.crops++; stock(this.v, { corn: 4, beans: 3, cassava: 8, gourd: 0, okra: 3 }[got]); } else return;
     await this.store.put('beds', this.beds); if (got) { await this.store.put('crops', this.crops); await this.store.put('v', this.v); this.all({ t: 'v', v: this.v }); this.one(c, { t: 'got', c: got }); this.count(); } for (const p of this.people()) this.one(p, { t: 'bed', i, b: this.bed(this.beds[i], p.st.who), crops: this.crops }); }
   bed(b, who) { return b && { c: b.c, t: b.t, w: b.w, by: b.by, mine: b.who === who ? 1 : 0 }; }
-  leave(c) { const st = c.st; if (!st?.id) return; const kept = this.book.put(st.who, st.me, st.name); c.st = null; this.all({ t: 'leave', id: st.id }); if (st.seat || st.q) this.settle(1); this.count(); return kept; }
+  leave(c) { if (c.st?.id && c.st.seat && !this.street) this.bow(c); const st = c.st; if (!st?.id) return; const kept = this.book.put(st.who, st.me, st.name); c.st = null; if (this.R) { release(this.R, st.id, this.now()); if (!this.people().length) this.R = null; this.raid([]); } this.all({ t: 'leave', id: st.id }); if (st.seat || st.q) this.settle(1); this.count(); return kept; }
 }
 // the simplest book, for tests
 export class Shelf { constructor() { this.d = new Map(); } get(w) { return structuredClone(this.d.get(w)); } put(w, me) { this.d.set(w, structuredClone(me)); } top() { return []; } }
