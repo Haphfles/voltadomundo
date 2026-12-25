@@ -7,7 +7,7 @@ export { nightIn };
 // MAX: how many people can play in one place at a time. FOLK: how many can live in a quilombo, players and villagers together
 export const MAX = 15, FOLK = 100, BEDS = 12, MINE = 4, GAME = 20, TOWNS = 300;
 const LOOKS = new Set(['hero3', 'kito', 'luzia', 'amaro', 'joana', 'bento', 'zefa', 'tião', 'rosa', 'carrier', 'dita', 'joaquim']), ANIMS = new Set(['idle', 'ginga', 'clap', 'berimbau', 'sit', 'pick', 'pour', 'cheer', 'drum', 'lie']);
-const KICKS = new Set(['ponteira', 'queixada', 'armada', 'rasteira', 'chapa', 'bencao', 'frente', 'meialua', 'meialua_au', 'esquiva', 'au', 'backflip']), CROPS = { beans: 2, corn: 5, gourd: 8, cassava: 15, okra: 4 };
+const KICKS = new Set(['ponteira', 'queixada', 'armada', 'rasteira', 'chapa', 'bencao', 'frente', 'meialua', 'meialua_au', 'esquiva', 'au', 'backflip', 'jump', 'leap']), CROPS = { beans: 2, corn: 5, gourd: 8, cassava: 15, okra: 4 };
 /* ---------- a life online: reputation, ranks, wounds and age ---------- */
 // Only time in which the person really plays counts. A year goes by every YEAR minutes. Whoever has the reputation of a master and is old enough becomes one: from then on they do not get older, only wiser
 export const CITY = 'a-cidade', YEAR = 5, YOUNG = 18, ELDER = 70, MATURE = 45, RANKS = [['Newcomer', 0], ['Player', 30], ['Bamba', 100], ['Contramestre', 220], ['Mestre', 400]], PLAYS = { drum: 1, viola: 2, medio: 3, gunga: 4 }, BOUT = 120;
@@ -132,7 +132,7 @@ export class Room {
   // a new state of somebody's life: they see all of it, the others only what can be seen
   life(c, me) { if (!me.ma && me.r >= RANKS[4][1] && ageOf(me) >= MATURE) me.ma = me.m || .01; const was = JSON.stringify(card(c.st.me)); this.set(c, { me }); this.one(c, { t: 'me', me: this.mine(me) }); const k = card(me); if (JSON.stringify(k) !== was) this.all({ t: 'who', id: c.st.id, ...k }, c); }
   mine(me) { const { v, x, qt, qr, ...q } = me; return { ...q, ...card(me), wi: wisdom(me) }; }
-  async keep(c) { await this.book.put(c.st.who, c.st.me, c.st.name); this.set(c, { sv: this.now() }); }
+  async keep(c) { const st = c.st; if (!st) return; await this.book.put(st.who, st.me, st.name); if (c.st) this.set(c, { sv: this.now() }); } // they may have left while it was written down
   /* what people make, plant and cook, and where they sleep. The rules are in home.js */
   th(q, who) { const { who: w, ...o } = q; return { ...o, mine: w === who ? 1 : 0 }; }
   cots(who) { return this.C.map(({ who: w, by, c }) => ({ by, c, mine: w === who ? 1 : 0 })); }
