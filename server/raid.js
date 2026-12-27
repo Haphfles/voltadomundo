@@ -2,6 +2,7 @@
 // Every hunter follows a way through the land that depends only on the time, so all players see them at the same spot. When somebody comes near, that player takes the hunter on
 // (by) and tells the others where the fight goes. s: 0 on the way, 1 at work, 2 running off, 3 down, 4 gone
 const hy = Math.hypot, D2 = (a, b) => hy(a[0] - b[0], a[1] - b[1]);
+import { fallen } from './allies.js';
 export const KINDS = ['gate', 'sides', 'decoy', 'fire', 'siege', 'sneak', 'revenge'], ACT = 7000, LONG = 200000, CLAIM = 14, MOST = 12;
 // people of another quilombo, who come because somebody from here stole from them. They only take food and wood
 const ANGRY = ['amaro', 'tião', 'kito', 'joaquim'];
@@ -37,4 +38,4 @@ export function moved(R, i, id, x, z, y, now) { const h = R.H[i]; if (!h || h.by
 export function release(R, id, now) { let n = 0; for (const h of R.H) if (h.by === id && h.s < 3) { goOn(h, now); n++; } return n; }
 // what a carrying hunter had goes back
 export function wound(R, v, i, d, now) { const h = R.H[i]; if (!h || h.s > 2) return 0; h.hp -= d; if (h.hp > 0) return 1; h.hp = 0; const q = where(h, now); h.x = q.x; h.z = q.z; h.s = 3; h.by = 0; if (h.c?.food) v.s.food += h.c.food; if (h.c?.man) v.n++; if (h.c?.pile) { for (const m in h.c.pile) v.s[m] += h.c.pile[m]; R.pile--; } h.c = null; return 2; }
-export function result(R, v, calm) { const down = R.H.filter(h => h.s === 3).length, won = !R.food && !R.men && !R.burnt && !R.pile; if (R.kind !== 'revenge') v.r++; calm(v, won ? 8 : -4 - 3 * (R.men + R.burnt) - (R.food ? 3 : 0)); return { won, lost: R.food, men: R.men, burnt: R.burnt, down, of: R.H.length, kind: R.kind, ...(R.kind === 'revenge' ? { from: R.from, pile: R.pile || 0 } : {}) }; }
+export function result(R, v, calm, rnd = Math.random) { const down = R.H.filter(h => h.s === 3).length, won = !R.food && !R.men && !R.burnt && !R.pile; if (R.kind !== 'revenge') v.r++; calm(v, won ? 8 : -4 - 3 * (R.men + R.burnt) - (R.food ? 3 : 0)); const dead = R.seen ? fallen(v, won, R.men + R.burnt, rnd) : 0; return { ...(dead ? { dead } : {}), won, lost: R.food, men: R.men, burnt: R.burnt, down, of: R.H.length, kind: R.kind, ...(R.kind === 'revenge' ? { from: R.from, pile: R.pile || 0 } : {}) }; }
