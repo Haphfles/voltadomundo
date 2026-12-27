@@ -1,0 +1,11 @@
+// Gathering for a night out: a small note at the top of the screen while somebody of the quilombo is calling (server/night.js). Nobody has to answer, and the game goes on underneath.
+import { G } from './engine.js';
+import * as S from './audio.js';
+import { put, raw } from './lang.js';
+const $ = s => document.querySelector(s), WHERE = { farm: 'A farm, tonight', city: 'The warehouse in the city, tonight' };
+export function gathering(w, me, send) { const box = $('#call'), [title, names] = box.querySelectorAll('b,span'), [yes, no] = box.querySelectorAll('button'); let N = null, hushed = 0, size = 0, acts = [];
+  const mine = () => !!N?.M.some(q => q[0] === me), lead = () => N?.M[0][0] === me, act = i => { if (G.world !== w || box.hidden || G.mode !== 'play') return; acts[i]?.(); yes.blur(); no.blur(); };
+  const show = () => { box.hidden = !N || hushed === N.M[0][0] && !mine(); if (box.hidden) return; const in_ = mine(), top = lead(), who = N.M.map(q => q[1]).join(', '), full = N.M.length >= N.most; put(title, top ? WHERE[N.w] : in_ ? `You are going along. ${raw(N.M[0][1])} says when` : `${raw(N.M[0][1])} is going out to set people free. ${WHERE[N.w]}`); put(names, top && N.M.length < 2 ? 'Your people have been called. Wait for them, or go now' : `${N.M.length} of ${N.most}: ${raw(who)}`);
+    const B = top ? [['Go now', () => send({ t: 'ng' })], ['Call it off', () => send({ t: 'nx' })]] : in_ ? [null, ['Stay at home', () => send({ t: 'nx' })]] : [full ? null : ['Go along', () => send({ t: 'nj' })], ['Not now', () => { hushed = N.M[0][0]; show(); }]]; acts = B.map(b => b?.[1]); [yes, no].forEach((b, i) => { b.hidden = !B[i]; if (B[i]) put(b.querySelector('span'), B[i][0]); }); };
+  yes.onclick = () => act(0); no.onclick = () => act(1); const key = e => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return; if (e.code === 'KeyY') act(0); if (e.code === 'KeyN') act(1); }; addEventListener('keydown', key);
+  return { set: n => { const was = N; N = n; if (!N) { hushed = 0; size = 0; } else { if (!was && !lead()) S.sfx('pluck'); else if (N.M.length > size && mine()) S.sfx('good', .5); size = N.M.length; } show(); }, get on() { return !!N; }, off: () => { removeEventListener('keydown', key); box.hidden = true; } }; }

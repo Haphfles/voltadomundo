@@ -1,4 +1,5 @@
-// The instruments, each one built from how it vibrates: skins, bells, seeds, a steel string and a gourd. make(sr) gives name -> samples.
+// The instruments, each one built from how it vibrates: skins, bells, seeds. Only the berimbau is a recording.
+import { FILES } from './files.js';
 const R = Math.random, TAU = Math.PI * 2, buf = (sr, d) => new Float32Array(sr * d | 0);
 const norm = (o, v = .9) => { let m = 0; for (const x of o) m = Math.max(m, Math.abs(x)); for (let i = 0; i < o.length; i++) o[i] *= v / (m || 1) * Math.min(1, (o.length - i) / 400); return o; };
 // a skin over a wooden body. f: pitch, dec: how fast it dies, bend: how much a hard hit lifts the pitch, slap: hand on the edge, body: the wood
@@ -14,18 +15,22 @@ function claps(sr) { const o = buf(sr, .22); for (let p = 0; p < 6; p++) { const
 const scrape = (sr, d, n) => { const o = buf(sr, d); for (let k = 0; k < n; k++) { const s = (k + R() * .3) / n * o.length * .8 | 0, f = 1900 + k * 60, v = .6 + .4 * Math.sin(k / n * 3); for (let i = 0; i < sr * .009 && s + i < o.length; i++) o[s + i] += v * Math.exp(-i / sr * 420) * (Math.sin(TAU * f * i / sr) + (R() - .5) * .7); } return norm(o); };
 // likembe, the thumb piano of the Kongo: an iron tongue over a small box, with a ring that buzzes
 export function likembe(sr, f) { const o = buf(sr, 1.5); for (let i = 0; i < o.length; i++) { const t = i / sr; let x = Math.sin(TAU * f * t) * Math.exp(-t * 3.4) + .22 * Math.sin(TAU * f * 2.01 * t) * Math.exp(-t * 6) + .16 * Math.sin(TAU * f * 5.42 * t) * Math.exp(-t * 17) + .3 * Math.sin(TAU * 190 * t) * Math.exp(-t * 48); x += Math.max(0, x - .35) * (R() - .5) * .9 * Math.exp(-t * 5); o[i] = x * Math.min(1, i / (sr * .0015)); } return norm(o); }
-/* the berimbau. One steel string struck near the gourd, so the middle harmonics sing. n: 0 = dong (open), 1 = ding (stone pressed), 2 = tch (stone just touching: it rattles) */
-export const BOW = { gunga: [110, 123.5], medio: [146.8, 164.8], viola: [220, 247] }, GOURD = { gunga: 330, medio: 470, viola: 690 };
-export function string(sr, kind, n) { const f = n === 2 ? BOW[kind][0] * 1.06 : BOW[kind][n], o = buf(sr, n === 2 ? .2 : 1.7), g = GOURD[kind], c = Math.cos, K = Math.min(30, 7800 / f | 0), N = o.length; const P = [];
-  for (let k = 1; k <= K; k++) { const fk = f * k * Math.sqrt(1 + .00012 * k * k), air = .3 + 1.5 * Math.exp(-(((fk - g) / (g * .5)) ** 2)) + .5 * Math.exp(-(((fk - g * 3.1) / (g * .9)) ** 2)); P.push([fk, Math.abs(Math.sin(k * Math.PI * .17)) * air / k ** .55, (n === 1 ? 3.1 : 2.4) + k * .42 + k * k * .014, k * 2.4]); }
-  for (const [fk, a, q, ph] of P) { const w = TAU * fk / sr, m = Math.exp(-q / sr), m2 = Math.exp(-q * 6 / sr); let e = a * .5, e2 = a * 1.1, p = ph; for (let i = 0; i < N; i++) { p += w * (1 + .012 * Math.exp(-i / sr * 40)); o[i] += (e + e2) * c(p); e *= m; e2 *= m2; } }
-  let lp = 0; for (let i = 0; i < N; i++) { const t = i / sr, ns = R() * 2 - 1; lp += (ns - lp) * .3; let x = o[i]; if (n === 2) { const s = Math.sin(TAU * f * t); x = (Math.tanh(x * .9) * .5 + ns * .75 * Math.max(0, s) ** 3) * Math.exp(-t * 21); } x += lp * 2.2 * Math.exp(-t * 230) + Math.sin(TAU * 780 * t) * .5 * Math.exp(-t * 130); o[i] = x * Math.min(1, i / (sr * .0006)); } return norm(o); }
+/* the berimbau: single strikes of two real instruments, cut out of recordings by tools/berimbau.py. The three voices are these two, retuned, each with its own gourd.
+   A real strike was followed by the next one after a third of a second. From there the wire rings on by itself: P = what was still sounding [pitch, loudness, phase, how fast it dies] */
+// Tuned as players do it: the open note of the médio is the pressed note of the gunga, and the open note of the viola is the pressed note of the médio (120 131 | 131 143 | 143 156 Hz).
+// A smaller gourd sings higher: cut = nothing below this, peak = [Hz, dB] where the gourd is loudest, v = loudness
+export const BOW = { gunga: ['a', .92, { cut: 60, peak: [330, 4], v: .8 }], medio: ['b', .9384, { cut: 190, peak: [820, 6], v: .85 }], viola: ['a', 1.095, { cut: 420, peak: [1700, 9], v: 1.15 }] }, KEY = 12 * Math.log2(130.6 * .92 / 110); // KEY: the singers follow the gunga, this many half tones above A
+const NOTES = ['dong', 'ding', 'tch']; let rec = null;
+export function strikes(ins, n) { if (!rec) { const u = FILES['bows.bin'], h = new DataView(u.buffer, u.byteOffset).getUint32(0, true); rec = JSON.parse(new TextDecoder().decode(u.subarray(4, 4 + h))); rec.pcm = new Int16Array(u.slice(4 + h).buffer); } return rec.notes.filter(q => q.i === ins && q.k === NOTES[n]); }
+export function ringOut(q) { const sr = rec.sr, F = sr * .05 | 0, N = q.n, o = new Float32Array(q.P.length ? sr * 2 | 0 : N); for (let i = 0; i < N; i++) o[i] = rec.pcm[q.at + i] / 32768 * Math.min(1, (N - i) / F); 
+  for (const [f, a, ph, d] of q.P) { const w = TAU * f / sr, m = Math.exp(-d / sr); let e = a * Math.exp(d * F / sr), p = ph - w * F; for (let i = N - F; i < o.length; i++) { o[i] += e * Math.cos(p) * Math.min(1, (i - N + F) / F) * Math.min(1, (o.length - i) / 4000); e *= m; p += w; } } return { data: o, sr }; }
 // name: [how many versions, maker]. Several versions of each, so that no two hits are the same
 export const KIT = {
   ngoma: [3, s => skin(s, { f: 58, d: 1.3, dec: 4.2, bend: .2, body: 120, cut: 1600 })], ngomaS: [3, s => skin(s, { f: 128, d: .4, dec: 14, edge: .8, cut: 3200 })],
   tambu: [3, s => skin(s, { f: 74, d: 1, dec: 5.2, bend: .16, body: 165, cut: 2000 })], tambuM: [3, s => skin(s, { f: 86, d: .4, dec: 13, dead: .6, cut: 1500 })],
   cand: [4, s => skin(s, { f: 205, d: .4, dec: 13, bend: .07, cut: 4200, click: .5 })], candS: [3, s => skin(s, { f: 260, d: .24, dec: 22, edge: 1, cut: 6500, click: .8 })],
   tum: [3, s => skin(s, { f: 92, d: .9, dec: 6, bend: .13, body: 190, cut: 2600 })], ta: [4, s => skin(s, { f: 235, d: .3, dec: 19, edge: 1, cut: 6000, click: .9 })], tk: [3, s => skin(s, { f: 150, d: .3, dec: 16, edge: .3, dead: .4, cut: 2600 })],
+  tb: [3, s => skin(s, { f: 86, d: .32, dec: 12, dead: .7, body: 175, cut: 1300 })],
   pb: [3, s => mix([skin(s, { f: 118, d: .35, dec: 13, cut: 2200 }), 1], [jingle(s, .12), .16])], ps: [3, s => mix([skin(s, { f: 290, d: .2, dec: 26, edge: 1, cut: 7000 }), .8], [jingle(s, .22), .55])], pj: [4, s => jingle(s, .13)],
   agoL: [1, s => bell(s, 587, .5)], agoH: [1, s => bell(s, 880, .42)], reco: [3, s => scrape(s, .13, 9)], recoL: [2, s => scrape(s, .26, 17)], cax: [4, s => seeds(s, .11, 70, 3600, 8200, x => x * x)], caxL: [3, s => seeds(s, .2, 110, 3200, 7600, x => x)], clap: [4, claps],
 };

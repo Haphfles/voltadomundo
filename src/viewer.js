@@ -1,10 +1,10 @@
-import './drawn.js'; import * as THREE from 'three'; import { loadCast, makePerson, clipInfo } from './rig.js';
+import './drawn.js'; import * as THREE from 'three'; import { loadCast, makePerson, clipInfo, mirrored } from './rig.js';
 (async () => { await loadCast(); const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); document.body.style.margin = 0; document.body.append(r.domElement); r.setSize(innerWidth, innerHeight); r.outputColorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Scene(); s.background = new THREE.Color(0x8a8478); s.add(new THREE.HemisphereLight(0xffffff, 0x887766, 2)); const d = new THREE.DirectionalLight(0xfff0dd, 2.5); d.position.set(3, 4, 3); s.add(d, new THREE.GridHelper(40, 40));
   const c = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, .1, 100);
   let people = [];
   window.row = (list, dist = 11, ang = .35, gap = 1.35) => { people.forEach(p => s.remove(p.root)); people = []; const n = list.length;
-    list.forEach(([who, clip, k, opt], i) => { const p = makePerson(who, opt || {}); p.root.position.x = (i - (n - 1) / 2) * gap; p.root.rotation.y = ang; s.add(p.root); const m = new THREE.AnimationMixer(p.root), cl = p.clips[clip]; m.clipAction(cl).play(); m.setTime(cl.duration * k * .999); p.drape?.(); people.push(p); });
+    list.forEach(([who, clip, k, opt], i) => { const p = makePerson(who, opt || {}); p.root.position.x = (i - (n - 1) / 2) * gap; p.root.rotation.y = ang; s.add(p.root); const m = new THREE.AnimationMixer(p.root), cl = p.clips[clip.endsWith('~') ? mirrored(p.clips, clip.slice(0, -1)) : clip]; m.clipAction(cl).play(); m.setTime(cl.duration * k * .999); p.drape?.(); people.push(p); });
     c.position.set(0, 1.5, dist); c.lookAt(0, .9, 0); r.render(s, c); };
   window.close_ = (list, y = 1.62, dist = 3.2, ang = .3) => { row(list, 11, ang, .62); c.position.set(0, y, dist); c.lookAt(0, y, 0); r.render(s, c); };
   window.strip = (who, clip, n = 9, opt, ang) => row(Array.from({ length: n }, (_, i) => [who, clip, i / (n - 1), opt]), 11, ang);

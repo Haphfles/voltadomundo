@@ -11,5 +11,7 @@ export const INKS = {
   forest: look(0x03090c, 0x14505a, 0xe2e4bc, .55, { top: 0x041318, hor: 0x1b5a62, fog: 0x103640, lit: 1.9, disc: [.25, .26, -1, .18], discC: MOON }),
   day: look(0x140c08, 0xb8801c, 0xfde6a4, .44, { top: 0xd98a20, hor: 0xf8d684, fog: 0xe6c983, disc: [-.3, .24, -1, .2], discC: [1.7, 1.45, .95] }),
   dusk: look(0x100610, 0xc4381a, 0xfbdca0, .42, { top: 0x5a0d14, hor: 0xe8451c, fog: 0xb83c22, disc: [-.28, .22, -1, .21], discC: PAPER }),
+  // the evening in the open quilombos and on the screen where a look is chosen: the same poster, later. Violet shade, gold light, and the red only in the sky
+  eve: look(0x15121f, 0xa66a3a, 0xfbe4b0, .31, { top: 0x4a4468, hor: 0xf29a50, fog: 0xc9a184, lit: 1.25, disc: [-.28, .22, -1, .21], discC: PAPER }),
   city: look(0x120a0c, 0xb8482a, 0xfbe8bc, .36, { top: 0x2a8088, hor: 0xf2dcae, fog: 0xe6c9a0, disc: [.3, .3, -1, .17], discC: [1.7, 1.4, .85] }),
 };
