@@ -15,7 +15,7 @@ import { layout, LAND } from '../server/core.js';
 import { WIDE } from './outside.js';
 import { shelter } from './shelter.js';
 import { holy } from './memory.js';
-const C = c => new THREE.Color(c), hy = Math.hypot; export const K = k => `<kbd>${onPhone(k)}</kbd>`; export const twiceTip = () => /\b(touch|joy)\b/.test(document.body.className) ? 'Push the circle to one side twice, quickly' : `Tap a direction twice: ${K('A')} ${K('A')} or ${K('D')} ${K('D')}`;
+const C = c => new THREE.Color(c), hy = Math.hypot; export const K = k => `<kbd>${onPhone(k)}${k === 'C' && onPhone(k) === k ? ' / ↓' : ''}</kbd>`; export const twiceTip = () => /\b(touch|joy)\b/.test(document.body.className) ? 'Push the circle to one side twice, quickly' : `Tap a direction twice: ${K('A')} ${K('A')} or ${K('D')} ${K('D')}`;
 export function player(x, z, yaw, o = {}) { const { look: who = 'hero1', ...q } = o, p = G.player = new Actor(who, x, z, { hp: 100 + (who === 'hero0' ? 0 : (G.life?.body || 0) * 8), team: 'hero', yaw, ...q }); playerBrain(p); cam.yaw = yaw; cam.pitch = .22; cam.cut = 1; cam.shot = null; return p; }
 export const person = (who, x, z, yaw, anim = 'idle', o = {}) => new Actor(who, x, z, { yaw, anim, still: 1, ...o });
 export const look = (a, b) => { a.face(b); };
